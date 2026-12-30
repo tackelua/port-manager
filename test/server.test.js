@@ -276,6 +276,45 @@ test('CSRF protection and login failure rate limiting (429)', async () => {
   await app.close();
 });
 
+test('unrelated cookies do not trigger lockout while invalid pm_session cookies do', async () => {
+  const app = buildServer({
+    host: '127.0.0.1',
+    authMode: 'required',
+    authToken: 'correct-token',
+    loginRateLimitMax: 2,
+    loginRateLimitWindowMs: 300_000,
+    fetchRegistry: async () => SAMPLE_REGISTRY,
+    probePort: async () => true,
+  });
+
+  // Unrelated parent-domain cookies (e.g. cf_clearance) never consume lockout quota.
+  for (let i = 0; i < 4; i += 1) {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/ports',
+      headers: { host: 'localhost:4000', cookie: 'cf_clearance=abc123' },
+    });
+    assert.equal(res.statusCode, 401);
+  }
+
+  // Invalid pm_session cookies count toward lockout and trigger 429 on 3rd attempt.
+  for (let i = 0; i < 2; i += 1) {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/ports',
+      headers: { host: 'localhost:4000', cookie: 'pm_session=v1.9999999999.forged' },
+    });
+    assert.equal(res.statusCode, 401);
+  }
+  const locked = await app.inject({
+    method: 'GET',
+    url: '/api/ports',
+    headers: { host: 'localhost:4000', cookie: 'pm_session=v1.9999999999.forged' },
+  });
+  assert.equal(locked.statusCode, 429);
+  await app.close();
+});
+
 test('non-loopback bind host, publicFilter, and invalid authMode fail closed', async () => {
   assert.throws(
     () => buildServer({ authMode: 'require' }),

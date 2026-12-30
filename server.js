@@ -184,10 +184,12 @@ function buildServer(options = {}) {
       "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'"
     );
     const reqPath = pathnameOf(request.url);
-    if (reqPath.startsWith('/api/')) {
+    if (reqPath.startsWith('/api/') || reqPath === '/' || reqPath === '/index.html') {
       reply.header('Cache-Control', 'no-store');
+    } else if (request.url.includes('?v=')) {
+      reply.header('Cache-Control', 'public, max-age=31536000, immutable');
     } else {
-      reply.header('Cache-Control', 'no-cache');
+      reply.header('Cache-Control', 'no-cache, must-revalidate');
     }
     return payload;
   });
@@ -224,8 +226,8 @@ function buildServer(options = {}) {
       return;
     }
 
-    // Static shell contains zero registry data; allow GET so browser can render the token unlock modal.
-    if (request.method === 'GET' && PUBLIC_SHELL_PATHS.has(reqPath)) {
+    // Static shell contains zero registry data; allow GET/HEAD so browser can render the token unlock modal.
+    if ((request.method === 'GET' || request.method === 'HEAD') && PUBLIC_SHELL_PATHS.has(reqPath)) {
       return;
     }
 

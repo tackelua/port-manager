@@ -4,20 +4,47 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const RFC1123_HOST_RE =
   /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i;
 
+const STORAGE_THEME_KEY = 'pm_theme';
+const STORAGE_VIEW_KEY = 'pm_view';
+const STORAGE_SORT_KEY = 'pm_sort';
+
+const IS_LOCAL_HOST = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(
+  window.location.hostname
+);
+
 let projects = [];
 let activeFilter = 'all';
+let activeView = readStorage(STORAGE_VIEW_KEY) === 'table' ? 'table' : 'grid';
+let activeSort = readStorage(STORAGE_SORT_KEY) === 'port' ? 'port' : 'online';
 let hasLoadedOnce = false;
 let isFetching = false;
 
+const rootEl = document.documentElement;
 const appEl = document.getElementById('app');
 const listEl = document.getElementById('port-list');
 const refreshBtn = document.getElementById('refresh-btn');
+const themeToggle = document.getElementById('theme-toggle');
+const iconThemeSun = document.getElementById('icon-theme-sun');
+const iconThemeMoon = document.getElementById('icon-theme-moon');
+const livePill = document.getElementById('live-pill');
+const livePillText = document.getElementById('live-pill-text');
 const nodeBadge = document.getElementById('node-badge');
 const lastUpdatedEl = document.getElementById('last-updated');
+
+const kpiOnlineEl = document.getElementById('kpi-online');
+const kpiTotalSubEl = document.getElementById('kpi-total-sub');
+const kpiExposedEl = document.getElementById('kpi-exposed');
+const kpiOfflineEl = document.getElementById('kpi-offline');
+const healthMeterEl = document.getElementById('health-meter');
+const kpiCards = Array.from(document.querySelectorAll('.kpi-card'));
+
 const searchInput = document.getElementById('search-input');
 const searchKbd = document.getElementById('search-kbd');
 const searchClear = document.getElementById('search-clear');
 const filterGroup = document.getElementById('filter-group');
+const sortToggle = document.getElementById('sort-toggle');
+const sortLabel = document.getElementById('sort-label');
+const viewGroup = document.getElementById('view-group');
 const resultsMeta = document.getElementById('results-meta');
 const versionMeta = document.getElementById('version-meta');
 
@@ -31,12 +58,58 @@ const loginSubmit = document.getElementById('login-submit');
 const loginError = document.getElementById('login-error');
 
 const filterButtons = Array.from(filterGroup.querySelectorAll('.seg-btn'));
+const viewButtons = Array.from(viewGroup.querySelectorAll('.view-btn'));
 const countEls = {
   all: filterGroup.querySelector('[data-count="all"]'),
   online: filterGroup.querySelector('[data-count="online"]'),
   offline: filterGroup.querySelector('[data-count="offline"]'),
   exposed: filterGroup.querySelector('[data-count="exposed"]'),
 };
+
+function readStorage(key) {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota or private mode restrictions.
+  }
+}
+
+function applyTheme(theme) {
+  const normalized = theme === 'light' ? 'light' : 'dark';
+  rootEl.setAttribute('data-theme', normalized);
+  const isLight = normalized === 'light';
+  iconThemeSun.hidden = isLight;
+  iconThemeMoon.hidden = !isLight;
+  const label = isLight ? 'Switch to dark theme' : 'Switch to light theme';
+  themeToggle.setAttribute('aria-label', label);
+  themeToggle.title = label;
+}
+
+function applySortControl() {
+  const isPortSort = activeSort === 'port';
+  sortLabel.textContent = isPortSort ? 'By port' : 'Online first';
+  sortToggle.classList.toggle('is-alt', isPortSort);
+  sortToggle.setAttribute(
+    'aria-label',
+    isPortSort ? 'Sorted by port. Click to sort online first' : 'Sorted online first. Click to sort by port'
+  );
+}
+
+function applyViewControl() {
+  for (const btn of viewButtons) {
+    const selected = btn.dataset.view === activeView;
+    btn.classList.toggle('is-active', selected);
+    btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
+  }
+}
 
 function clearElement(el) {
   while (el.firstChild) {
@@ -74,16 +147,21 @@ function createStrokeIcon(size, className, shapes) {
   return svg;
 }
 
-function createCopyIcon() {
-  return createStrokeIcon(13, 'icon-copy', [
-    { tag: 'rect', attrs: { x: 5.5, y: 5.5, width: 8, height: 8, rx: 1.5 } },
-    { tag: 'path', attrs: { d: 'M3.5 10.5H3a1.5 1.5 0 0 1-1.5-1.5V3A1.5 1.5 0 0 1 3 1.5h6A1.5 1.5 0 0 1 10.5 3v.5' } },
+function createCheckIcon() {
+  return createStrokeIcon(12, 'icon-check', [
+    { tag: 'path', attrs: { d: 'M3.25 8.5 6.5 11.75 12.75 4.5' } },
   ]);
 }
 
-function createCheckIcon() {
-  return createStrokeIcon(13, 'icon-check', [
-    { tag: 'path', attrs: { d: 'M3.25 8.5 6.5 11.75 12.75 4.5' } },
+function createCopyIcon() {
+  return createStrokeIcon(12, 'icon-copy', [
+    { tag: 'rect', attrs: { x: 5.5, y: 5.5, width: 8, height: 8, rx: 1.5 } },
+    {
+      tag: 'path',
+      attrs: {
+        d: 'M3.5 10.5H3a1.5 1.5 0 0 1-1.5-1.5V3A1.5 1.5 0 0 1 3 1.5h6A1.5 1.5 0 0 1 10.5 3v.5',
+      },
+    },
   ]);
 }
 
@@ -91,20 +169,17 @@ function createGlobeIcon() {
   return createStrokeIcon(13, 'tunnel-icon', [
     { tag: 'circle', attrs: { cx: 8, cy: 8, r: 6 } },
     { tag: 'path', attrs: { d: 'M2.25 8h11.5' } },
-    { tag: 'path', attrs: { d: 'M8 2a9.5 9.5 0 0 1 2.5 6A9.5 9.5 0 0 1 8 14a9.5 9.5 0 0 1-2.5-6A9.5 9.5 0 0 1 8 2Z' } },
-  ]);
-}
-
-function createExternalIcon() {
-  return createStrokeIcon(12, 'icon-external', [
-    { tag: 'path', attrs: { d: 'M6.5 3.5h-3A1.5 1.5 0 0 0 2 5v7.5A1.5 1.5 0 0 0 3.5 14H11a1.5 1.5 0 0 0 1.5-1.5v-3' } },
-    { tag: 'path', attrs: { d: 'M9.5 2H14v4.5' } },
-    { tag: 'path', attrs: { d: 'M7.5 8.5 14 2' } },
+    {
+      tag: 'path',
+      attrs: {
+        d: 'M8 2a9.5 9.5 0 0 1 2.5 6A9.5 9.5 0 0 1 8 14a9.5 9.5 0 0 1-2.5-6A9.5 9.5 0 0 1 8 2Z',
+      },
+    },
   ]);
 }
 
 function createGitHubIcon() {
-  const svg = createSvg(13, 13, '0 0 16 16', 'icon-github', [
+  return createSvg(13, 13, '0 0 16 16', 'icon-github', [
     {
       tag: 'path',
       attrs: {
@@ -113,11 +188,10 @@ function createGitHubIcon() {
       },
     },
   ]);
-  return svg;
 }
 
 function createAlertIcon() {
-  return createStrokeIcon(18, 'state-icon', [
+  return createStrokeIcon(20, 'state-icon', [
     { tag: 'circle', attrs: { cx: 8, cy: 8, r: 6.25 } },
     { tag: 'path', attrs: { d: 'M8 5v3.5' } },
     { tag: 'circle', attrs: { cx: 8, cy: 11.25, r: 0.6, fill: 'currentColor', stroke: 'none' } },
@@ -125,7 +199,7 @@ function createAlertIcon() {
 }
 
 function createEmptyIcon() {
-  return createStrokeIcon(18, 'state-icon', [
+  return createStrokeIcon(20, 'state-icon', [
     { tag: 'circle', attrs: { cx: 7.25, cy: 7.25, r: 4.75 } },
     { tag: 'path', attrs: { d: 'm10.75 10.75 3 3' } },
   ]);
@@ -179,9 +253,10 @@ function setTokenVisibility(visible) {
 function showLoginOverlay(errorText) {
   projects = [];
   hasLoadedOnce = false;
-  updateCounts();
+  updateMetrics();
   clearElement(listEl);
   resultsMeta.hidden = true;
+  livePill.hidden = true;
   nodeBadge.hidden = true;
   lastUpdatedEl.hidden = true;
 
@@ -208,17 +283,12 @@ function hideLoginOverlay() {
 }
 
 function updateNodeBadge(nodeId) {
-  clearElement(nodeBadge);
   if (typeof nodeId === 'string' && nodeId.trim()) {
-    const dot = document.createElement('span');
-    dot.className = 'node-badge-dot';
-    dot.setAttribute('aria-hidden', 'true');
-    const text = document.createElement('span');
-    text.textContent = nodeId.trim();
-    nodeBadge.append(dot, text);
+    nodeBadge.textContent = nodeId.trim();
     nodeBadge.title = `Node: ${nodeId.trim()}`;
     nodeBadge.hidden = false;
   } else {
+    nodeBadge.textContent = '';
     nodeBadge.hidden = true;
   }
 }
@@ -245,25 +315,33 @@ function updateVersion(version) {
 function renderSkeleton() {
   clearElement(listEl);
   resultsMeta.hidden = true;
-  const wrap = document.createElement('div');
-  wrap.className = 'skeleton-list';
-  wrap.setAttribute('aria-label', 'Loading services');
+
+  const grid = document.createElement('div');
+  grid.className = 'skeleton-grid';
+  grid.setAttribute('aria-label', 'Loading services');
 
   for (let i = 0; i < 6; i += 1) {
-    const row = document.createElement('div');
-    row.className = 'skeleton-row';
-    const b1 = document.createElement('div');
-    b1.className = 'skeleton-bar skeleton-bar-service';
-    const b2 = document.createElement('div');
-    b2.className = 'skeleton-bar skeleton-bar-port';
-    const b3 = document.createElement('div');
-    b3.className = 'skeleton-bar skeleton-bar-tunnel';
-    const b4 = document.createElement('div');
-    b4.className = 'skeleton-bar skeleton-bar-actions';
-    row.append(b1, b2, b3, b4);
-    wrap.appendChild(row);
+    const card = document.createElement('div');
+    card.className = 'skeleton-card';
+
+    const top = document.createElement('div');
+    top.className = 'skeleton-row-top';
+    const titleBar = document.createElement('div');
+    titleBar.className = 'skeleton-bar skeleton-bar-title';
+    const portBar = document.createElement('div');
+    portBar.className = 'skeleton-bar skeleton-bar-port';
+    top.append(titleBar, portBar);
+
+    const tunnelBar = document.createElement('div');
+    tunnelBar.className = 'skeleton-bar skeleton-bar-tunnel';
+
+    const footerBar = document.createElement('div');
+    footerBar.className = 'skeleton-bar skeleton-bar-footer';
+
+    card.append(top, tunnelBar, footerBar);
+    grid.appendChild(card);
   }
-  listEl.appendChild(wrap);
+  listEl.appendChild(grid);
 }
 
 function renderStateBox({ title, description, isError, actionLabel, onAction }) {
@@ -302,7 +380,8 @@ function renderStateBox({ title, description, isError, actionLabel, onAction }) 
   listEl.appendChild(box);
 }
 
-function updateCounts() {
+function updateMetrics() {
+  const total = projects.length;
   let online = 0;
   let offline = 0;
   let exposed = 0;
@@ -318,10 +397,26 @@ function updateCounts() {
     }
   }
 
-  countEls.all.textContent = String(projects.length);
+  countEls.all.textContent = String(total);
   countEls.online.textContent = String(online);
   countEls.offline.textContent = String(offline);
   countEls.exposed.textContent = String(exposed);
+
+  kpiOnlineEl.textContent = String(online);
+  kpiTotalSubEl.textContent = `/ ${total} ${total === 1 ? 'service' : 'services'}`;
+  kpiExposedEl.textContent = String(exposed);
+  kpiOfflineEl.textContent = String(offline);
+
+  healthMeterEl.max = Math.max(total, 1);
+  healthMeterEl.value = online;
+
+  if (hasLoadedOnce) {
+    livePillText.textContent = `${online} / ${total} online`;
+    livePill.classList.toggle('has-online', online > 0);
+    livePill.hidden = false;
+  } else {
+    livePill.hidden = true;
+  }
 }
 
 function updateSearchAffordances() {
@@ -330,13 +425,22 @@ function updateSearchAffordances() {
   searchKbd.hidden = hasQuery || document.activeElement === searchInput;
 }
 
-function setActiveFilter(nextFilter) {
-  activeFilter = nextFilter;
+function syncFilterHighlights() {
   for (const btn of filterButtons) {
     const selected = btn.dataset.filter === activeFilter;
     btn.classList.toggle('is-active', selected);
     btn.setAttribute('aria-pressed', selected ? 'true' : 'false');
   }
+  for (const card of kpiCards) {
+    const selected = card.dataset.kpiFilter === activeFilter;
+    card.classList.toggle('is-active', selected);
+    card.setAttribute('aria-pressed', selected ? 'true' : 'false');
+  }
+}
+
+function setActiveFilter(nextFilter) {
+  activeFilter = nextFilter;
+  syncFilterHighlights();
   applyFilter();
 }
 
@@ -367,7 +471,7 @@ function matchesQuery(project, term) {
     project.name,
     project.port,
     project.tunnel,
-    project.scope,
+    project.scope === 'machine-local' ? 'local' : '',
     project.github && project.github !== 'Local Only' ? project.github : '',
     project.type,
   ];
@@ -379,13 +483,31 @@ function matchesQuery(project, term) {
   return false;
 }
 
+function sortProjects(items) {
+  return [...items].sort((a, b) => {
+    if (activeSort === 'online') {
+      const aOn = a.status === 'online' ? 0 : 1;
+      const bOn = b.status === 'online' ? 0 : 1;
+      if (aOn !== bOn) {
+        return aOn - bOn;
+      }
+    }
+    const portDiff = Number(a.port) - Number(b.port);
+    if (portDiff !== 0) {
+      return portDiff;
+    }
+    return String(a.name || '').localeCompare(String(b.name || ''));
+  });
+}
+
 function applyFilter() {
   updateSearchAffordances();
   const term = searchInput.value.trim().toLowerCase();
   const filtered = projects.filter(
     (p) => matchesStatusFilter(p) && matchesQuery(p, term)
   );
-  renderProjects(filtered, term);
+  const sorted = sortProjects(filtered);
+  renderProjects(sorted, term);
 }
 
 async function copyText(value) {
@@ -414,16 +536,33 @@ async function copyText(value) {
   return ok;
 }
 
-function createCopyButton(portStr) {
+function createPortPill(portNum, validPort) {
+  if (!validPort) {
+    const fallback = document.createElement('span');
+    fallback.className = 'port-pill-static';
+    fallback.textContent = '—';
+    return fallback;
+  }
+
+  const portStr = String(portNum);
   const btn = document.createElement('button');
   btn.type = 'button';
-  btn.className = 'copy-btn';
+  btn.className = 'port-pill';
   btn.setAttribute('aria-label', `Copy port ${portStr}`);
-  btn.title = `Copy ${portStr}`;
-  btn.appendChild(createCopyIcon());
+  btn.title = `Click to copy port ${portStr}`;
+
+  const renderIdle = () => {
+    clearElement(btn);
+    btn.classList.remove('is-copied');
+    btn.setAttribute('aria-label', `Copy port ${portStr}`);
+    const code = document.createElement('span');
+    code.textContent = `:${portStr}`;
+    btn.appendChild(code);
+  };
+
+  renderIdle();
 
   let resetTimer = null;
-
   btn.addEventListener('click', async () => {
     const copied = await copyText(portStr);
     if (!copied) {
@@ -437,15 +576,11 @@ function createCopyButton(portStr) {
     btn.setAttribute('aria-label', `Copied port ${portStr}`);
     btn.appendChild(createCheckIcon());
     const label = document.createElement('span');
-    label.className = 'copy-feedback';
     label.textContent = 'Copied';
     btn.appendChild(label);
 
     resetTimer = setTimeout(() => {
-      clearElement(btn);
-      btn.classList.remove('is-copied');
-      btn.setAttribute('aria-label', `Copy port ${portStr}`);
-      btn.appendChild(createCopyIcon());
+      renderIdle();
       resetTimer = null;
     }, 1500);
   });
@@ -453,48 +588,211 @@ function createCopyButton(portStr) {
   return btn;
 }
 
-function hasMixedScopes(items) {
-  let hasGlobal = false;
-  let hasLocal = false;
-  for (const item of items) {
-    if (item.scope === 'machine-local') {
-      hasLocal = true;
-    } else {
-      hasGlobal = true;
+function createCopyPortCta(portNum) {
+  const portStr = String(portNum);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'cta-btn';
+  btn.setAttribute('aria-label', `Copy port ${portStr}`);
+
+  const renderIdle = () => {
+    clearElement(btn);
+    btn.classList.remove('is-copied');
+    btn.appendChild(createCopyIcon());
+    const label = document.createElement('span');
+    label.textContent = `Copy :${portStr}`;
+    btn.appendChild(label);
+  };
+
+  renderIdle();
+
+  let resetTimer = null;
+  btn.addEventListener('click', async () => {
+    const copied = await copyText(portStr);
+    if (!copied) {
+      return;
     }
-    if (hasGlobal && hasLocal) {
-      return true;
+    if (resetTimer) {
+      clearTimeout(resetTimer);
     }
-  }
-  return false;
+    clearElement(btn);
+    btn.classList.add('is-copied');
+    btn.appendChild(createCheckIcon());
+    const label = document.createElement('span');
+    label.textContent = 'Copied';
+    btn.appendChild(label);
+
+    resetTimer = setTimeout(() => {
+      renderIdle();
+      resetTimer = null;
+    }, 1500);
+  });
+
+  return btn;
 }
 
-function renderProjects(data, term) {
-  if (projects.length === 0) {
-    renderStateBox({
-      title: 'No services registered',
-      description: 'Register a service with portctl and refresh to inspect it here.',
-      isError: false,
-    });
-    return;
+function createPrimaryAction(project, portNum, validPort, safeTunnel) {
+  const serviceName = String(project.name || 'service');
+
+  if (!IS_LOCAL_HOST && safeTunnel) {
+    const appLink = createExternalLink(
+      `https://${safeTunnel}`,
+      'cta-btn cta-btn-primary'
+    );
+    appLink.setAttribute('aria-label', `Open ${serviceName} at ${safeTunnel}`);
+    appLink.textContent = 'Open App ↗';
+    return appLink;
   }
 
-  if (data.length === 0) {
-    const desc = term
-      ? `No services match "${searchInput.value.trim()}" in the current view.`
-      : 'No services match the selected filter.';
-    renderStateBox({
-      title: 'No matching services',
-      description: desc,
-      isError: false,
-      actionLabel: 'Clear filters',
-      onAction: resetFilters,
-    });
-    return;
+  if (validPort) {
+    const localUrl = `http://127.0.0.1:${portNum}`;
+    const localLink = createExternalLink(localUrl, 'cta-btn cta-btn-primary');
+    localLink.setAttribute('aria-label', `Open ${serviceName} at 127.0.0.1:${portNum}`);
+    localLink.textContent = `127.0.0.1:${portNum} ↗`;
+    return localLink;
   }
 
-  const showScopeTag = hasMixedScopes(projects);
-  clearElement(listEl);
+  return null;
+}
+
+function createTunnelElement(safeTunnel, portNum, validPort) {
+  if (!safeTunnel) {
+    if (validPort) {
+      const localUrl = `http://127.0.0.1:${portNum}`;
+      const link = createExternalLink(localUrl, 'tunnel-row-link');
+      link.title = localUrl;
+      link.appendChild(createGlobeIcon());
+
+      const host = document.createElement('bdi');
+      host.className = 'tunnel-host';
+      host.textContent = `127.0.0.1:${portNum}`;
+
+      const arrow = document.createElement('span');
+      arrow.className = 'tunnel-arrow';
+      arrow.setAttribute('aria-hidden', 'true');
+      arrow.textContent = '↗';
+
+      link.append(host, arrow);
+      return link;
+    }
+
+    const empty = document.createElement('span');
+    empty.className = 'tunnel-empty';
+    empty.textContent = '—';
+    return empty;
+  }
+
+  const link = createExternalLink(`https://${safeTunnel}`, 'tunnel-row-link');
+  link.title = `https://${safeTunnel}`;
+  link.appendChild(createGlobeIcon());
+
+  const host = document.createElement('bdi');
+  host.className = 'tunnel-host';
+  host.textContent = safeTunnel;
+
+  const arrow = document.createElement('span');
+  arrow.className = 'tunnel-arrow';
+  arrow.setAttribute('aria-hidden', 'true');
+  arrow.textContent = '↗';
+
+  link.append(host, arrow);
+  return link;
+}
+
+function renderGridView(data) {
+  const grid = document.createElement('div');
+  grid.className = 'services-grid';
+  const fragment = document.createDocumentFragment();
+
+  for (const p of data) {
+    const isOnline = p.status === 'online';
+    const portNum = Number.isInteger(Number(p.port)) ? Number(p.port) : 0;
+    const validPort = portNum >= 1 && portNum <= 65535;
+    const safeTunnel = sanitizeTunnelHost(p.tunnel);
+    const safeRepoUrl =
+      p.github && p.github !== 'Local Only' ? sanitizeHttpUrl(p.github) : null;
+    const isLocalScope = p.scope === 'machine-local';
+    const serviceName = String(p.name || 'unnamed');
+
+    const card = document.createElement('article');
+    card.className = isOnline ? 'service-card card-online' : 'service-card card-offline';
+
+    // Header row
+    const header = document.createElement('div');
+    header.className = 'card-header';
+
+    const identity = document.createElement('div');
+    identity.className = 'card-identity';
+
+    const dot = document.createElement('span');
+    dot.className = isOnline ? 'status-dot is-online' : 'status-dot is-offline';
+    dot.title = isOnline ? 'Online' : 'Offline';
+    dot.setAttribute('aria-hidden', 'true');
+
+    const statusSr = document.createElement('span');
+    statusSr.className = 'sr-only';
+    statusSr.textContent = isOnline ? 'Online: ' : 'Offline: ';
+
+    const nameEl = document.createElement('bdi');
+    nameEl.className = 'service-name';
+    nameEl.textContent = serviceName;
+    nameEl.title = serviceName;
+
+    identity.append(dot, statusSr, nameEl);
+
+    if (isLocalScope) {
+      const localTag = document.createElement('span');
+      localTag.className = 'local-badge';
+      localTag.textContent = 'local';
+      identity.appendChild(localTag);
+    }
+
+    header.append(identity, createPortPill(portNum, validPort));
+
+    // Middle row
+    const body = document.createElement('div');
+    body.className = 'card-body';
+    body.appendChild(createTunnelElement(safeTunnel, portNum, validPort));
+
+    // Footer row
+    const primaryAction = createPrimaryAction(p, portNum, validPort, safeTunnel);
+    if (safeRepoUrl || primaryAction) {
+      const footer = document.createElement('div');
+      footer.className = 'card-footer';
+
+      const footerLeft = document.createElement('div');
+      footerLeft.className = 'card-footer-left';
+      if (safeRepoUrl) {
+        const repoLink = createExternalLink(safeRepoUrl, 'repo-link');
+        repoLink.title = safeRepoUrl;
+        repoLink.setAttribute('aria-label', `GitHub repository for ${serviceName}`);
+        repoLink.appendChild(createGitHubIcon());
+        const repoText = document.createElement('span');
+        repoText.textContent = 'GitHub ↗';
+        repoLink.appendChild(repoText);
+        footerLeft.appendChild(repoLink);
+      }
+
+      footer.appendChild(footerLeft);
+
+      if (primaryAction) {
+        footer.appendChild(primaryAction);
+      }
+
+      card.append(header, body, footer);
+    } else {
+      card.append(header, body);
+    }
+    fragment.appendChild(card);
+  }
+
+  grid.appendChild(fragment);
+  listEl.appendChild(grid);
+}
+
+function renderTableView(data) {
+  const panel = document.createElement('div');
+  panel.className = 'table-panel';
 
   const table = document.createElement('table');
   table.className = 'ports-table';
@@ -527,6 +825,8 @@ function renderProjects(data, term) {
     const safeTunnel = sanitizeTunnelHost(p.tunnel);
     const safeRepoUrl =
       p.github && p.github !== 'Local Only' ? sanitizeHttpUrl(p.github) : null;
+    const isLocalScope = p.scope === 'machine-local';
+    const serviceName = String(p.name || 'unnamed');
 
     const tr = document.createElement('tr');
     tr.className = isOnline ? 'port-row is-online' : 'port-row is-offline';
@@ -547,19 +847,18 @@ function renderProjects(data, term) {
     statusSr.className = 'sr-only';
     statusSr.textContent = isOnline ? 'Online: ' : 'Offline: ';
 
-    const nameEl = document.createElement('span');
+    const nameEl = document.createElement('bdi');
     nameEl.className = 'service-name';
-    nameEl.textContent = String(p.name || 'unnamed');
-    nameEl.title = String(p.name || 'unnamed');
+    nameEl.textContent = serviceName;
+    nameEl.title = serviceName;
 
     serviceCell.append(dot, statusSr, nameEl);
 
-    if (showScopeTag) {
-      const isLocal = p.scope === 'machine-local';
-      const scopeEl = document.createElement('span');
-      scopeEl.className = isLocal ? 'scope-tag is-local' : 'scope-tag';
-      scopeEl.textContent = isLocal ? 'local' : 'global';
-      serviceCell.appendChild(scopeEl);
+    if (isLocalScope) {
+      const localTag = document.createElement('span');
+      localTag.className = 'local-badge';
+      localTag.textContent = 'local';
+      serviceCell.appendChild(localTag);
     }
 
     tdService.appendChild(serviceCell);
@@ -567,40 +866,12 @@ function renderProjects(data, term) {
     // Port cell
     const tdPort = document.createElement('td');
     tdPort.className = 'td-port';
-
-    const portWrap = document.createElement('div');
-    portWrap.className = 'port-cell';
-
-    const portCode = document.createElement('code');
-    portCode.className = 'port-code';
-    portCode.textContent = validPort ? `:${portNum}` : '—';
-    portWrap.appendChild(portCode);
-
-    if (validPort) {
-      portWrap.appendChild(createCopyButton(String(portNum)));
-    }
-    tdPort.appendChild(portWrap);
+    tdPort.appendChild(createPortPill(portNum, validPort));
 
     // Tunnel cell
     const tdTunnel = document.createElement('td');
-    tdTunnel.className = safeTunnel ? 'td-tunnel' : 'td-tunnel is-empty';
-
-    if (safeTunnel) {
-      const tunnelLink = createExternalLink(`https://${safeTunnel}`, 'tunnel-link');
-      tunnelLink.title = `https://${safeTunnel}`;
-      tunnelLink.appendChild(createGlobeIcon());
-      const hostSpan = document.createElement('span');
-      hostSpan.className = 'tunnel-host';
-      hostSpan.textContent = safeTunnel;
-      tunnelLink.appendChild(hostSpan);
-      tdTunnel.appendChild(tunnelLink);
-    } else {
-      const emptyDash = document.createElement('span');
-      emptyDash.className = 'cell-empty';
-      emptyDash.setAttribute('aria-label', 'No public tunnel');
-      emptyDash.textContent = '—';
-      tdTunnel.appendChild(emptyDash);
-    }
+    tdTunnel.className = safeTunnel || validPort ? 'td-tunnel' : 'td-tunnel is-empty';
+    tdTunnel.appendChild(createTunnelElement(safeTunnel, portNum, validPort));
 
     // Actions cell
     const tdActions = document.createElement('td');
@@ -610,20 +881,16 @@ function renderProjects(data, term) {
     actionsWrap.className = 'actions-cell';
 
     if (safeRepoUrl) {
-      const ghLink = createExternalLink(safeRepoUrl, 'action-link action-link-icon');
-      ghLink.setAttribute('aria-label', `GitHub repository for ${String(p.name || 'service')}`);
+      const ghLink = createExternalLink(safeRepoUrl, 'action-icon-link');
+      ghLink.setAttribute('aria-label', `GitHub repository for ${serviceName}`);
       ghLink.title = safeRepoUrl;
       ghLink.appendChild(createGitHubIcon());
       actionsWrap.appendChild(ghLink);
     }
 
-    if (validPort) {
-      const openLink = createExternalLink(`http://localhost:${portNum}`, 'action-link');
-      openLink.setAttribute('aria-label', `Open ${String(p.name || 'service')} on localhost:${portNum}`);
-      const openText = document.createElement('span');
-      openText.textContent = 'Open';
-      openLink.append(openText, createExternalIcon());
-      actionsWrap.appendChild(openLink);
+    const primaryAction = createPrimaryAction(p, portNum, validPort, safeTunnel);
+    if (primaryAction) {
+      actionsWrap.appendChild(primaryAction);
     }
 
     if (actionsWrap.childElementCount === 0) {
@@ -638,7 +905,41 @@ function renderProjects(data, term) {
 
   tbody.appendChild(fragment);
   table.appendChild(tbody);
-  listEl.appendChild(table);
+  panel.appendChild(table);
+  listEl.appendChild(panel);
+}
+
+function renderProjects(data, term) {
+  if (projects.length === 0) {
+    renderStateBox({
+      title: 'No services registered',
+      description: 'Register a service with portctl and refresh to inspect it here.',
+      isError: false,
+    });
+    return;
+  }
+
+  if (data.length === 0) {
+    const desc = term
+      ? `No services match “${searchInput.value.trim()}” in the current view.`
+      : 'No services match the selected filter.';
+    renderStateBox({
+      title: 'No matching services',
+      description: desc,
+      isError: false,
+      actionLabel: 'Clear filters',
+      onAction: resetFilters,
+    });
+    return;
+  }
+
+  clearElement(listEl);
+
+  if (activeView === 'table') {
+    renderTableView(data);
+  } else {
+    renderGridView(data);
+  }
 
   if (data.length !== projects.length) {
     resultsMeta.textContent = `Showing ${data.length} of ${projects.length} services`;
@@ -691,7 +992,7 @@ async function fetchPorts() {
       const retry = resp.headers.get('retry-after');
       const waitMsg = retry
         ? `Rate limit reached. Wait ${retry}s before refreshing again.`
-        : 'Rate limit reached. Please wait a moment and retry.';
+        : 'Rate limit reached. Wait a moment and retry.';
       renderStateBox({
         title: 'Too many requests',
         description: waitMsg,
@@ -714,7 +1015,7 @@ async function fetchPorts() {
     updateNodeBadge(data.node_id);
     updateVersion(data.version);
     updateTimestamp(new Date());
-    updateCounts();
+    updateMetrics();
     applyFilter();
   } catch (err) {
     renderStateBox({
@@ -730,6 +1031,47 @@ async function fetchPorts() {
   }
 }
 
+// Event Listeners
+
+themeToggle.addEventListener('click', () => {
+  const current = rootEl.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+  const next = current === 'light' ? 'dark' : 'light';
+  applyTheme(next);
+  writeStorage(STORAGE_THEME_KEY, next);
+});
+
+sortToggle.addEventListener('click', () => {
+  activeSort = activeSort === 'online' ? 'port' : 'online';
+  writeStorage(STORAGE_SORT_KEY, activeSort);
+  applySortControl();
+  if (hasLoadedOnce) {
+    applyFilter();
+  }
+});
+
+viewGroup.addEventListener('click', (e) => {
+  const btn = e.target.closest('.view-btn');
+  if (!btn || !btn.dataset.view || btn.dataset.view === activeView) {
+    return;
+  }
+  activeView = btn.dataset.view === 'table' ? 'table' : 'grid';
+  writeStorage(STORAGE_VIEW_KEY, activeView);
+  applyViewControl();
+  if (hasLoadedOnce) {
+    applyFilter();
+  }
+});
+
+for (const card of kpiCards) {
+  card.addEventListener('click', () => {
+    const target = card.dataset.kpiFilter;
+    if (!target) {
+      return;
+    }
+    setActiveFilter(activeFilter === target ? 'all' : target);
+  });
+}
+
 loginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const token = loginTokenInput.value.trim();
@@ -742,7 +1084,7 @@ loginForm.addEventListener('submit', async (e) => {
 
   loginError.hidden = true;
   loginSubmit.disabled = true;
-  loginSubmit.textContent = 'Unlocking...';
+  loginSubmit.textContent = 'Unlocking…';
 
   try {
     const resp = await fetch('/api/login', {
@@ -848,4 +1190,9 @@ document.addEventListener('keydown', (e) => {
   searchInput.select();
 });
 
+// Initialize persisted UI preferences & load data
+applyTheme(readStorage(STORAGE_THEME_KEY) || 'dark');
+applySortControl();
+applyViewControl();
+syncFilterHighlights();
 fetchPorts();
