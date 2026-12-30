@@ -186,8 +186,14 @@ function buildServer(options = {}) {
     const reqPath = pathnameOf(request.url);
     if (reqPath.startsWith('/api/') || reqPath === '/' || reqPath === '/index.html') {
       reply.header('Cache-Control', 'no-store');
-    } else if (request.url.includes('?v=')) {
+    } else if (
+      reply.statusCode === 200 &&
+      PUBLIC_SHELL_PATHS.has(reqPath) &&
+      request.url.includes('?v=')
+    ) {
       reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+    } else if (reply.statusCode >= 400) {
+      reply.header('Cache-Control', 'no-store');
     } else {
       reply.header('Cache-Control', 'no-cache, must-revalidate');
     }

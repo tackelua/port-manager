@@ -588,49 +588,6 @@ function createPortPill(portNum, validPort) {
   return btn;
 }
 
-function createCopyPortCta(portNum) {
-  const portStr = String(portNum);
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'cta-btn';
-  btn.setAttribute('aria-label', `Copy port ${portStr}`);
-
-  const renderIdle = () => {
-    clearElement(btn);
-    btn.classList.remove('is-copied');
-    btn.appendChild(createCopyIcon());
-    const label = document.createElement('span');
-    label.textContent = `Copy :${portStr}`;
-    btn.appendChild(label);
-  };
-
-  renderIdle();
-
-  let resetTimer = null;
-  btn.addEventListener('click', async () => {
-    const copied = await copyText(portStr);
-    if (!copied) {
-      return;
-    }
-    if (resetTimer) {
-      clearTimeout(resetTimer);
-    }
-    clearElement(btn);
-    btn.classList.add('is-copied');
-    btn.appendChild(createCheckIcon());
-    const label = document.createElement('span');
-    label.textContent = 'Copied';
-    btn.appendChild(label);
-
-    resetTimer = setTimeout(() => {
-      renderIdle();
-      resetTimer = null;
-    }, 1500);
-  });
-
-  return btn;
-}
-
 function createPrimaryAction(project, portNum, validPort, safeTunnel) {
   const serviceName = String(project.name || 'service');
 
