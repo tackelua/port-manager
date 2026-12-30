@@ -1,7 +1,7 @@
 node_modules/
 ports.json
+ports.json.bak
 ports.tmp.json
 .env
-package-lock.json
 *.log
 .DS_Store

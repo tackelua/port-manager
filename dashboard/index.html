@@ -6,8 +6,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Port Manager</title>
   <link rel="stylesheet" href="styles.css">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono&display=swap"
-    rel="stylesheet">
 </head>
 
 <body class="dark">
@@ -22,15 +20,25 @@
         <input type="text" id="search-input" placeholder="Search project name...">
       </div>
       <div id="port-list" class="port-grid">
-        <!-- Dashboard items will be rendered here -->
-        <p class="loading">Loading projects from Gist...</p>
+        <p class="loading">Loading ports from portctl...</p>
       </div>
     </main>
 
     <footer>
-      <p>Powered by <a href="https://github.com/tackelua/portctl" target="_blank">portctl</a> • Local-first Port Manager</p>
+      <p>Powered by <a href="https://github.com/GithSoft/portctl" target="_blank" rel="noopener noreferrer">portctl</a> • Local-first Port Manager</p>
     </footer>
   </div>
+
+  <div id="login-overlay" class="login-overlay" hidden>
+    <form id="login-form" class="login-card">
+      <h2>Unlock Port Manager</h2>
+      <p class="login-hint">Enter your access token to start a 90-day session.</p>
+      <input type="password" id="login-token" autocomplete="current-password" placeholder="Access token" required>
+      <button type="submit">Unlock</button>
+      <p id="login-error" class="login-error" hidden></p>
+    </form>
+  </div>
+
   <script src="app.js"></script>
 </body>
 

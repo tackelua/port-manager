@@ -1,34 +1,20 @@
 {
-  "name": "portctl",
+  "name": "port-manager-dashboard",
   "version": "2.0.0",
-  "description": "Port Manager & Edge Ingress CLI for multi-machine local development",
-  "main": "src/index.js",
-  "bin": {
-    "portctl": "./bin/portctl.js"
-  },
+  "private": true,
+  "description": "Private read-only web dashboard consuming the GithSoft/portctl Rust CLI",
+  "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test test/*.test.js"
   },
-  "keywords": [
-    "port-manager",
-    "port-management",
-    "portctl",
-    "port-allocation",
-    "cloudflare-tunnel",
-    "developer-tooling"
-  ],
-  "author": "",
   "license": "MIT",
   "type": "commonjs",
   "engines": {
     "node": ">=20.0.0"
   },
   "dependencies": {
-    "@fastify/static": "^9.0.0",
-    "axios": "^1.13.3",
-    "commander": "^14.0.3",
-    "fastify": "^5.7.1",
-    "yaml": "^2.9.1"
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.7.1"
   }
 }
