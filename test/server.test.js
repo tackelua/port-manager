@@ -51,6 +51,8 @@ test('direct localhost works in auto mode even when authToken is configured, str
   assert.equal(res.headers['x-frame-options'], 'DENY');
   assert.equal(res.headers['cache-control'], 'no-store');
   assert.match(res.headers['content-security-policy'], /default-src 'self'/);
+  assert.match(res.headers['content-security-policy'], /style-src 'self';/);
+  assert.equal(res.headers['content-security-policy'].includes('unsafe-inline'), false);
 
   const body = res.json();
   assert.equal(body.node_id, 'test-node');

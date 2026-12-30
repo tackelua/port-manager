@@ -4,38 +4,149 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
   <title>Port Manager</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 
-<body class="dark">
-  <div id="app">
-    <header>
-      <h1>Port Manager Dash</h1>
-      <button id="refresh-btn">Refresh</button>
+<body>
+  <div id="app" class="app-shell">
+    <header class="top-header">
+      <div class="header-left">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="2.5" width="12" height="11" rx="2.5"></rect>
+            <path d="M5 7h2.5M5 10h6"></path>
+            <circle cx="10.75" cy="7" r="0.85" fill="currentColor" stroke="none"></circle>
+          </svg>
+        </span>
+        <h1 class="app-title">Port Manager</h1>
+        <span id="node-badge" class="node-badge" hidden></span>
+      </div>
+
+      <div class="header-right">
+        <time id="last-updated" class="last-updated" hidden></time>
+        <button id="refresh-btn" type="button" class="btn btn-secondary">
+          <svg class="icon-refresh" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.6"></path>
+            <path d="M13.5 2.75v2.75h-2.75"></path>
+          </svg>
+          <span>Refresh</span>
+        </button>
+      </div>
     </header>
 
-    <main>
-      <div class="search-bar">
-        <input type="text" id="search-input" placeholder="Search project name...">
+    <main class="main-content">
+      <div class="toolbar" role="search" aria-label="Filter services">
+        <div class="search-field">
+          <svg class="search-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="7.25" cy="7.25" r="4.75"></circle>
+            <path d="m10.75 10.75 3 3"></path>
+          </svg>
+          <input
+            type="search"
+            id="search-input"
+            class="search-input"
+            placeholder="Filter by name, port, tunnel, or repo..."
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Filter services"
+          >
+          <kbd id="search-kbd" class="kbd-hint" aria-hidden="true">/</kbd>
+          <button
+            type="button"
+            id="search-clear"
+            class="search-clear"
+            aria-label="Clear search"
+            hidden
+          >
+            <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8"></path>
+            </svg>
+          </button>
+        </div>
+
+        <div id="filter-group" class="segmented-control" role="group" aria-label="Filter by service status">
+          <button type="button" class="seg-btn is-active" data-filter="all" aria-pressed="true">
+            <span class="seg-label">All</span>
+            <span class="seg-count" data-count="all">0</span>
+          </button>
+          <button type="button" class="seg-btn" data-filter="online" aria-pressed="false">
+            <span class="seg-label">Online</span>
+            <span class="seg-count" data-count="online">0</span>
+          </button>
+          <button type="button" class="seg-btn" data-filter="offline" aria-pressed="false">
+            <span class="seg-label">Offline</span>
+            <span class="seg-count" data-count="offline">0</span>
+          </button>
+          <button type="button" class="seg-btn" data-filter="exposed" aria-pressed="false">
+            <span class="seg-label">Exposed</span>
+            <span class="seg-count" data-count="exposed">0</span>
+          </button>
+        </div>
       </div>
-      <div id="port-list" class="port-grid">
-        <p class="loading">Loading ports from portctl...</p>
-      </div>
+
+      <section class="table-panel" aria-label="Managed ports">
+        <div id="port-list" class="table-region" aria-live="polite"></div>
+      </section>
+
+      <div id="results-meta" class="results-meta" hidden></div>
     </main>
 
-    <footer>
-      <p>Powered by <a href="https://github.com/GithSoft/portctl" target="_blank" rel="noopener noreferrer">portctl</a> • Local-first Port Manager</p>
+    <footer class="app-footer">
+      <a href="https://github.com/GithSoft/portctl" target="_blank" rel="noopener noreferrer">portctl</a>
+      <span id="version-meta" class="footer-version" hidden></span>
     </footer>
   </div>
 
-  <div id="login-overlay" class="login-overlay" hidden>
-    <form id="login-form" class="login-card">
-      <h2>Unlock Port Manager</h2>
-      <p class="login-hint">Enter your access token to start a 90-day session.</p>
-      <input type="password" id="login-token" autocomplete="current-password" placeholder="Access token" required>
-      <button type="submit">Unlock</button>
-      <p id="login-error" class="login-error" hidden></p>
+  <div id="login-overlay" class="login-overlay" role="dialog" aria-modal="true" aria-labelledby="login-title" hidden>
+    <form id="login-form" class="login-card" novalidate>
+      <div class="login-header">
+        <span class="login-icon" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="7" width="10" height="7" rx="1.75"></rect>
+            <path d="M5.25 7V5a2.75 2.75 0 0 1 5.5 0v2"></path>
+          </svg>
+        </span>
+        <div>
+          <h2 id="login-title" class="login-title">Unlock Port Manager</h2>
+          <p class="login-hint">Enter access token · 90-day session</p>
+        </div>
+      </div>
+
+      <div class="token-field">
+        <label for="login-token" class="sr-only">Access token</label>
+        <input
+          type="password"
+          id="login-token"
+          class="token-input"
+          autocomplete="current-password"
+          placeholder="Access token"
+          required
+        >
+        <button
+          type="button"
+          id="toggle-token-btn"
+          class="token-toggle"
+          aria-label="Show access token"
+          aria-pressed="false"
+        >
+          <svg id="icon-eye-open" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M1.75 8s2.25-4 6.25-4 6.25 4 6.25 4-2.25 4-6.25 4-6.25-4-6.25-4Z"></path>
+            <circle cx="8" cy="8" r="1.75"></circle>
+          </svg>
+          <svg id="icon-eye-closed" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <path d="M2.25 2.25 13.75 13.75"></path>
+            <path d="M6.6 6.6A1.75 1.75 0 0 0 9.4 9.4"></path>
+            <path d="M4.1 4.4C2.65 5.45 1.75 8 1.75 8s2.25 4 6.25 4c1.3 0 2.4-.35 3.35-.9"></path>
+            <path d="M6.4 4.2A6.5 6.5 0 0 1 8 4c4 0 6.25 4 6.25 4a10.4 10.4 0 0 1-1.5 2.1"></path>
+          </svg>
+        </button>
+      </div>
+
+      <p id="login-error" class="login-error" role="alert" hidden></p>
+
+      <button type="submit" id="login-submit" class="btn btn-primary login-submit">Unlock</button>
     </form>
   </div>
 

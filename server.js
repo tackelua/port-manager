@@ -181,7 +181,7 @@ function buildServer(options = {}) {
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'"
+      "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'"
     );
     const reqPath = pathnameOf(request.url);
     if (reqPath.startsWith('/api/')) {
@@ -243,7 +243,10 @@ function buildServer(options = {}) {
       return;
     }
 
-    if (request.headers.authorization || request.headers.cookie) {
+    const hasAuthCookie =
+      typeof request.headers.cookie === 'string' &&
+      request.headers.cookie.includes(`${auth.cookieName}=`);
+    if (request.headers.authorization || hasAuthCookie) {
       loginFailureLimiter.record(clientKey);
     }
     reply.code(401).send({ error: 'Authentication required' });
